@@ -1,11 +1,6 @@
 # ⊹ ACE DRAFT UPGRADER ⊹
 
-Polish your [SillyTavern](https://github.com/SillyTavern/SillyTavern) draft using persona, character, lorebook and chat context — **without sending it.**
-
-![SillyTavern](https://img.shields.io/badge/SillyTavern-Extension-9333ea)
-![Version](https://img.shields.io/badge/version-1.2.0-3b82f6)
-![Author](https://img.shields.io/badge/author-aceenvw-1f2937)
-![License](https://img.shields.io/badge/license-AGPL--3.0-10b981)
+Polish your SillyTavern draft with persona, character, lorebook and chat context, without sending it. The upgrade replaces the text in the input so you can review it before you send.
 
 ## Installation
 
@@ -15,52 +10,39 @@ In SillyTavern **1.18.0+**, open **Extensions → Install Extension** and paste:
 https://github.com/aceeenvw/ace-draft-upgrader
 ```
 
-Use your current Chat Completion connection or a saved Chat/Text Completion
-profile. Saved profiles require Connection Profiles to be enabled. Prompt
-assembly always uses your active Chat Completion preset.
+Use your current Chat Completion connection or a saved Chat or Text Completion profile from Connection Profiles. Prompts follow your active Chat Completion preset.
 
-## Usage
+## Upgrading a draft
 
-1. Write a draft and open **Upgrade Draft** from the magic-wand menu.
-2. Choose the model, length, context/history, preset prompts and instruction.
-3. Press **Upgrade** to replace the draft and save those choices.
+1. Write a draft, then open **DRAFT UPGRADER** from the magic-wand menu.
+2. Choose **Model**, **Target length**, **Context**, **Preset prompts** and **Upgrade instruction**.
+3. Press **Upgrade**. The draft is replaced, and your choices become the new defaults.
 
-**UP** beside Send and the optional desktop shortcut reuse your saved choices.
-During generation, **Stop** is available from UP, the dialog or Retry.
-
-Extension settings contain the UP toggle, word counter, shortcut and default
-instruction. Instructions support macros such as `{{user}}`. English and Russian
-are supported.
+**UP** beside Send upgrades the draft in one tap with those defaults. On desktop, you can also set a keyboard shortcut. During generation, **Stop** is available from UP, the dialog or Retry.
 
 ## Length and token budget
 
-- **Length:** approximately 50, 200, 500, or a custom 1–5000 words.
-- **Default for this length:** a small output budget calculated from that target.
-- **Custom:** 1–128000 output tokens, initially **8192**, independent of word count.
+- **Target length:** about 50, 200 or 500 words, or a custom 1–5000.
+- **Token budget:** keep **Default for this length**, or choose **Custom** for 1–128000 tokens.
 
-Reasoning models may use this budget for thinking as well as writing. A larger
-custom budget gives them more room; it does not reduce reasoning effort. Your
-model's limits still apply. If the prompt and budget cannot fit the context, the
-extension explains why. Word targets are approximate; token caps can cut text short.
+Reasoning models may spend part of the budget on thinking, so a larger custom budget gives them more room. Word targets are approximate, and a low token cap can cut the text short.
 
-## Undo, Retry and Last result
+## Undo, Retry and Last upgrade
 
-After an upgrade, compact **Undo** and **Retry** buttons appear above the input:
+After an upgrade, **Undo** and **Retry** appear above the input. **Undo** brings back your original draft. **Retry** generates again from that original with the same settings, and keeps the previous result if it fails or you stop it.
 
-- **Undo** restores your original draft; notification Undo works too.
-- **Retry** generates again from that original with the saved extension settings.
-  Failure or cancellation keeps the previous successful result. Native connection
-  and preset settings remain live.
-- **Last result**, in the wand dialog, lets you view or copy the original and upgrade.
+**Last upgrade** sits at the top of the wand dialog. Expand it to switch between the upgrade and your original, copy either, or use Undo and Retry. If you edit the input, Undo and Retry turn off, but both texts stay in Last upgrade. The pair is cleared when you send, clear the input, switch chats or reload.
 
-Editing disables direct Undo/Retry replacement. If you type while generation
-runs, your edits stay and the alternative is kept in Last result. One pair is
-kept in memory until you send, clear the input, switch chats or reload; Undo alone
-keeps it viewable. On small screens, Last result is also available when the
-attached buttons have no room to display.
+## Settings
 
-## License
+Open **Extensions → ⊹ ACE DRAFT UPGRADER ⊹** to set **Quick upgrade button**, **Draft word counter**, **Keyboard shortcut** and **Default instruction**. Instructions support macros such as `{{user}}`.
 
-AGPL-3.0-or-later. See [`LICENSE`](./LICENSE).
+**Auto-close quotes and formatting** is off by default. When it's on, typing a double quote, asterisk, backtick or bracket `[] () {} <>` adds the closing one with the cursor inside. Selected text gets wrapped, Backspace removes an empty pair, and repeating asterisks or backticks builds up to three layers.
 
-Copyright (C) 2026 aceenvw
+English and Russian are supported.
+
+## License & Credit
+
+Licensed under [AGPL-3.0-or-later](./LICENSE). Forks and redistributions must keep the copyright, license and credit notices. A link back to this project is appreciated.
+
+> [Ace Draft Upgrader](https://github.com/aceeenvw/ace-draft-upgrader) by **aceenvw**.

@@ -24,6 +24,7 @@ import {
 import { activePresetName, presetEntries } from './prompt.js';
 import { resolveRequestContext } from './request.js';
 import { mountComposerActions } from './composer-actions.js';
+import { mountComposerPairing } from './composer-pairing.js';
 
 const WAND_ID = 'adu_wand_button';
 const QUICK_ID = 'adu_quick_button';
@@ -33,6 +34,7 @@ let dialogOpen = false;
 let dialogCleanup = null;
 let quickCleanup = null;
 let composerCleanup = null;
+let pairingCleanup = null;
 let countTarget = null;
 let countSource = null;
 let countHandler = null;
@@ -437,88 +439,113 @@ function persistDialog(settings, model, length, context, preset) {
     saveSettings();
 }
 
-async function openLastResult() {
-    const actions = recoveryActions;
-    if (resultClose || !actions?.get()) return;
-    const ctx = SillyTavern.getContext();
-    const root = node('div', 'adu-dialog adu-result-view');
-    const heading = node('h3', '', t('lastResult'));
-    heading.id = 'adu_result_title';
-    const content = node('div', 'adu-result-content');
-    const empty = node('p', 'adu-hint', t('lastResultEmpty'));
-    const status = node('p', 'adu-hint');
-    status.setAttribute('role', 'status');
-    const reason = node('p', 'adu-hint', t('restoreUnavailable'));
-    reason.id = 'adu_restore_reason';
-    const restore = node('button', 'menu_button adu-result-restore', t('restoreOriginal'));
-    const retry = node('button', 'menu_button adu-result-retry', t('retry'));
-    restore.type = retry.type = 'button';
-    restore.setAttribute('aria-describedby', reason.id);
-    retry.setAttribute('aria-describedby', reason.id);
-    const fields = [];
-    let shownId;
-    let disposed = false;
-    root.append(heading, node('p', 'adu-hint', t('lastResultHint')), content, empty, status);
+let resultCardSequence = 0;
 
-    const refresh = () => {
+function iconButton(className, icon, label) {
+    const button = node('button', `menu_button ${className}`);
+    button.type = 'button';
+    const glyph = node('i', `fa-solid ${icon}`);
+    glyph.setAttribute('aria-hidden', 'true');
+    button.append(glyph, node('span', '', label));
+    return button;
+}
+
+function setIconButton(button, icon, label) {
+    button.firstElementChild.className = `fa-solid ${icon}`;
+    button.lastElementChild.textContent = label;
+}
+
+function createResultCard(actions, { standalone = false } = {}) {
+    const id = `adu_result_${++resultCardSequence}`;
+    const root = node('details', `adu-result${standalone ? ' adu-result--standalone' : ''}`);
+    root.open = standalone;
+    const summary = node('summary', 'adu-result__summary');
+    const heading = node('span', 'adu-card__heading', t('lastResult'));
+    heading.id = `${id}_title`;
+    const preview = node('span', 'adu-result__preview');
+    summary.append(heading, preview);
+    if (standalone) summary.addEventListener('click', event => event.preventDefault());
+    const content = node('div', 'adu-result__content');
+    const views = node('div', 'adu-result__views');
+    views.setAttribute('role', 'group');
+    views.setAttribute('aria-labelledby', heading.id);
+    const text = node('textarea', 'text_pole adu-result-text');
+    text.readOnly = true;
+    text.dir = 'auto';
+    text.rows = 6;
+    const tabs = [['upgraded', 'upgradedDraft'], ['original', 'originalDraft']].map(([key, label]) => {
+        const button = node('button', 'adu-length', t(label));
+        button.type = 'button';
+        button.addEventListener('click', () => {
+            view = key;
+            refresh();
+        });
+        views.appendChild(button);
+        return { key, label, button };
+    });
+    const buttons = node('div', 'adu-result__actions');
+    const copy = iconButton('adu-result-copy', 'fa-copy', t('copy'));
+    const undo = iconButton('adu-result-undo', 'fa-rotate-left', t('undo'));
+    const retry = iconButton('adu-result-retry', 'fa-rotate-right', t('retry'));
+    buttons.append(copy, undo, retry);
+    const hint = node('p', 'adu-hint');
+    hint.id = `${id}_hint`;
+    undo.setAttribute('aria-describedby', hint.id);
+    retry.setAttribute('aria-describedby', hint.id);
+    const status = node('p', 'adu-hint adu-result__status');
+    status.setAttribute('role', 'status');
+    content.append(views, text, buttons);
+    root.append(summary, content, hint, status);
+    let view = 'upgraded';
+    let shownId;
+    let copying = false;
+    let disposed = false;
+
+    function refresh() {
         if (disposed) return;
         const result = actions.get();
         if (shownId !== result?.id) {
             shownId = result?.id;
-            for (const field of fields) field.textarea.value = result?.[field.key] || '';
+            view = 'upgraded';
             status.textContent = '';
         }
+        root.hidden = !result && !standalone;
         content.hidden = !result;
-        empty.hidden = !!result;
-        for (const field of fields) field.copy.disabled = !result || field.copying;
-        restore.disabled = !actions.canRestore(shownId);
+        preview.textContent = result?.upgraded.replace(/\s+/g, ' ').slice(0, 160) || '';
+        const value = result?.[view] || '';
+        if (text.value !== value) text.value = value;
+        for (const tab of tabs) {
+            tab.button.setAttribute('aria-pressed', String(tab.key === view));
+            if (tab.key === view) text.setAttribute('aria-label', t(tab.label));
+        }
         const busy = actions.isBusy();
-        retry.textContent = t(busy ? 'stop' : 'retry');
+        const canUndo = actions.canRestore(shownId);
+        copy.disabled = !result || copying;
+        undo.disabled = !canUndo;
+        setIconButton(retry, busy ? 'fa-stop' : 'fa-rotate-right', t(busy ? 'stop' : 'retry'));
         retry.title = t(busy ? 'quickStop' : 'retryHint');
         retry.disabled = busy ? actions.isStopping() : !actions.canRetry(shownId);
-        reason.hidden = !restore.disabled;
-    };
-
-    for (const [key, labelKey, copyKey] of [
-        ['upgraded', 'upgradedDraft', 'copyUpgraded'], ['original', 'originalDraft', 'copyOriginal'],
-    ]) {
-        const block = node(key === 'original' ? 'details' : 'section', 'adu-result-block');
-        const label = node(key === 'original' ? 'summary' : 'label', 'adu-card__heading', t(labelKey));
-        label.id = `adu_result_${key}_label`;
-        const textarea = node('textarea', 'text_pole adu-result-text');
-        textarea.id = `adu_result_${key}`;
-        textarea.readOnly = true;
-        textarea.dir = 'auto';
-        textarea.rows = 7;
-        textarea.setAttribute('aria-labelledby', label.id);
-        if (key === 'upgraded') label.htmlFor = textarea.id;
-        const copy = node('button', 'menu_button', t(copyKey));
-        copy.type = 'button';
-        const field = { key, textarea, copy, copying: false };
-        fields.push(field);
-        copy.addEventListener('click', async () => {
-            const result = actions.get();
-            if (disposed || !result || result.id !== shownId || field.copying) return;
-            const id = result.id;
-            field.copying = true;
-            copy.disabled = true;
-            try {
-                await navigator.clipboard.writeText(result[key]);
-                if (!disposed && actions.get()?.id === id) status.textContent = t('copied');
-            } catch {
-                if (!disposed && actions.get()?.id === id) status.textContent = t('copyFailed');
-            } finally {
-                field.copying = false;
-                refresh();
-            }
-        });
-        block.append(label, textarea, copy);
-        content.appendChild(block);
+        hint.textContent = !result ? t('lastResultEmpty')
+            : busy ? t(actions.isStopping() ? 'stopping' : 'busy')
+                : canUndo ? t('lastResultHint') : t('restoreUnavailable');
     }
-    const buttons = node('div', 'adu-actions');
-    buttons.append(restore, retry);
-    content.append(buttons, reason);
-    restore.addEventListener('click', () => {
+
+    copy.addEventListener('click', async () => {
+        const result = actions.get();
+        if (disposed || copying || !result || result.id !== shownId) return;
+        copying = true;
+        refresh();
+        try {
+            await navigator.clipboard.writeText(result[view]);
+            if (!disposed && actions.get()?.id === result.id) status.textContent = t('copied');
+        } catch {
+            if (!disposed && actions.get()?.id === result.id) status.textContent = t('copyFailed');
+        } finally {
+            copying = false;
+            refresh();
+        }
+    });
+    undo.addEventListener('click', () => {
         if (disposed) return;
         actions.restore(shownId);
         refresh();
@@ -534,31 +561,42 @@ async function openLastResult() {
         } catch {}
     });
     const unsubscribe = actions.subscribe(refresh);
-    const dispose = () => {
-        if (disposed) return;
-        disposed = true;
-        unsubscribe();
-        for (const field of fields) field.textarea.value = '';
-        status.textContent = '';
+    refresh();
+    return {
+        root,
+        heading,
+        dispose() {
+            if (disposed) return;
+            disposed = true;
+            unsubscribe();
+            text.value = preview.textContent = status.textContent = '';
+        },
     };
+}
+
+async function openLastResult() {
+    const actions = recoveryActions;
+    if (resultClose || !actions?.get()) return;
+    const ctx = SillyTavern.getContext();
+    const root = node('div', 'adu-dialog');
+    const card = createResultCard(actions, { standalone: true });
+    root.appendChild(card.root);
     const popup = new ctx.Popup(root, ctx.POPUP_TYPE.TEXT, '', {
-        wide: true,
         allowVerticalScrolling: true,
         okButton: t('close'),
         cancelButton: false,
-        onClose: dispose,
+        onClose: card.dispose,
     });
-    popup.dlg?.setAttribute('aria-labelledby', heading.id);
+    popup.dlg?.setAttribute('aria-labelledby', card.heading.id);
     const close = () => {
-        dispose();
+        card.dispose();
         popup.complete(ctx.POPUP_RESULT.CANCELLED);
     };
     resultClose = close;
-    refresh();
     try {
         await popup.show();
     } finally {
-        dispose();
+        card.dispose();
         if (resultClose === close) resultClose = null;
     }
 }
@@ -589,17 +627,13 @@ async function openUpgradeDialog(onUpgrade, onCancel) {
     titleText.id = 'adu_dialog_title';
     title.append(glyph, titleText, glyph.cloneNode(true));
     root.append(title, node('p', 'adu-intro', t('intro')));
-    const lastResult = node('button', 'menu_button adu-last-result', t('lastResult'));
-    lastResult.type = 'button';
+    const resultCard = recovery ? createResultCard(recovery) : null;
+    if (resultCard) root.appendChild(resultCard.root);
     let disposed = false;
     const refreshResult = () => {
         if (disposed) return;
-        lastResult.hidden = !recovery?.get();
         setBusyState(root, !!recovery?.isBusy(), !!recovery?.isStopping());
     };
-    lastResult.addEventListener('click', openLastResult);
-    refreshResult();
-    root.appendChild(lastResult);
 
     const model = createModelSection(settings);
     const length = createLengthSection(settings, model.select);
@@ -684,6 +718,7 @@ async function openUpgradeDialog(onUpgrade, onCancel) {
         disposed = true;
         for (const event of budgetEvents) ctx.eventSource?.removeListener(event, length.tokens.refresh);
         unsubscribeResult?.();
+        resultCard?.dispose();
         if (close) {
             setBusyState(root, false);
             popup.complete(ctx.POPUP_RESULT.CANCELLED);
@@ -828,7 +863,17 @@ function stopMenuObserver() {
     menuTimer = 0;
 }
 
+function setComposerPairing(enabled) {
+    if (enabled) {
+        if (!pairingCleanup) pairingCleanup = mountComposerPairing();
+    } else {
+        pairingCleanup?.();
+        pairingCleanup = null;
+    }
+}
+
 export function mountUi(onUpgrade, onCancel, recovery = recoveryActions) {
+    setComposerPairing(getSettings().autoClose);
     recoveryActions = recovery;
     recoveryActions?.mount();
     if (!composerCleanup && recoveryActions) composerCleanup = mountComposerActions(recoveryActions);
@@ -855,6 +900,7 @@ export function mountUi(onUpgrade, onCancel, recovery = recoveryActions) {
 }
 
 export function unmountUi() {
+    setComposerPairing(false);
     composerCleanup?.();
     composerCleanup = null;
     quickCleanup?.();
@@ -891,11 +937,12 @@ export function bindSettingsUi() {
     const quickToggle = root.querySelector('#adu_quick_toggle');
     const counterToggle = root.querySelector('#adu_counter_toggle');
     const counterSize = root.querySelector('#adu_counter_size');
+    const pairingToggle = root.querySelector('#adu_pairing_toggle');
     const hotkeyRow = root.querySelector('#adu_hotkey_row');
     const hotkeyInput = root.querySelector('#adu_hotkey_input');
     const hotkeyDesc = root.querySelector('#adu_hotkey_desc');
     const hotkeyClear = root.querySelector('#adu_hotkey_clear');
-    if (!instruction || !reset || !quickToggle || !counterToggle || !counterSize
+    if (!instruction || !reset || !quickToggle || !counterToggle || !counterSize || !pairingToggle
         || !hotkeyRow || !hotkeyInput || !hotkeyDesc || !hotkeyClear) return;
     settingsAbort?.abort();
     settingsAbort = new AbortController();
@@ -968,6 +1015,12 @@ export function bindSettingsUi() {
         if (!COUNTER_SIZE_MODES.includes(counterSize.value)) counterSize.value = 'medium';
         settings.counterSize = counterSize.value;
         setWordCounterSize();
+        saveSettings();
+    }, listenerOptions);
+    pairingToggle.checked = settings.autoClose;
+    pairingToggle.addEventListener('change', () => {
+        settings.autoClose = pairingToggle.checked;
+        setComposerPairing(settings.autoClose);
         saveSettings();
     }, listenerOptions);
     instruction.value = settings.instruction.trim() || defaultInstruction();

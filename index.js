@@ -272,6 +272,7 @@ async function upgradeDraft(settings, previous = null) {
             return false;
         }
         warn('upgrade', error);
+        window.dispatchEvent(new Event('adu:draft-upgrade-failed'));
         toastr.error(t('failed'), t('title'));
         throw error;
     } finally {
